@@ -1,0 +1,33 @@
+# Grimoire book configuration for the @deckyard/ssh documentation.
+
+[book]
+title = "@deckyard/ssh"
+description = "Drive the system OpenSSH client: remote commands with quoting, timeouts and typed errors, ControlMaster sessions, file transfer, remote workspaces"
+language = "en"
+src = "docs"
+
+[build]
+out = "site"
+clean = true
+jobs = 0
+
+[html]
+theme = "nordic"
+mode = "auto"
+navPosition = "left"
+tocPosition = "right"
+tocDepth = 3
+sectionNumbers = true
+titleUrl = "https://deckyard.github.io/deck-ssh/"
+repoUrl = "https://github.com/deckyard/deck-ssh"
+repoLabel = "Source"
+editUrl = "https://github.com/deckyard/deck-ssh/edit/main/docs/{path}"
+
+[highlight]
+enabled = true
+
+[search]
+enabled = true
+
+[pdf]
+enabled = false

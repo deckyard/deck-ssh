@@ -1,0 +1,22 @@
+[package]
+name = "@deckyard/ssh"
+version = "0.1.0"
+description = "Drive the system OpenSSH client: remote commands with quoting, timeouts and typed errors, ControlMaster sessions, file transfer, remote workspaces"
+license = "LGPL-3.0-only"
+authors = ["mplx <mplx@jennifer-lang.dev>"]
+# The deck runs the system OpenSSH client (`ssh`, `scp`) and the local `sh`
+# and `tar`, so it needs `exec`. No `net`: OpenSSH makes every connection.
+# No `sql`. It also reads and writes local files (downloads, the stdin buffer,
+# the ControlMaster socket directory) through the `fs` library, which is not a
+# capability.
+capabilities = ["exec"]
+keywords = ["ssh", "openssh", "scp", "remote", "controlmaster", "shell", "tar"]
+
+[package.urls]
+deck = "https://raw.githubusercontent.com/deckyard/deck-ssh/main/deck.toml"
+homepage = "https://github.com/deckyard/deck-ssh"
+manual = "https://deckyard.github.io/deck-ssh/"
+
+# Only the default binary: `jennifer-tiny` has no `exec` capability.
+[engines]
+jennifer = ">=0.31.0"
