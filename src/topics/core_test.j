@@ -237,8 +237,106 @@ func testHostFieldsHaveDefaults() {
     testing.assertEqual($partial, $copy);
 }
 
+func testJumpTakesAListOfHosts() {
+    for (def j in [
+        "",
+        "gw",
+        "my_alias",
+        "ada@gw.example.org",
+        "ada@gw.example.org:2222",
+        "10.0.0.1:1",
+        "[::1]",
+        "[fe80::1]:65535",
+        "ada@[2001:db8::1]:22",
+        "a@one:22,two,[::1]:2200,b.c@three.example"
+    ]) {
+        def h as Host init Host{destination: FAKE_DEST, jump: $j};
+        checkHost($h);
+        if ($j != "") {
+            def argv as list of string init commandFor($h, ["true"]);
+            testing.assertEqual($argv[lists.indexOf($argv, "-J") + 1], $j);
+        }
+    }
+}
+
+# Older OpenSSH writes a jump host unquoted into a line for /bin/sh, so no
+# character of the shell passes, alone or behind a good hop.
+func testJumpRefusesWhatAShellReads() {
+    def d as string init fakeDir();
+    defer fs.removeAll($d);
+    def bad as list of string init [
+        'a`touch${IFS}x`@host',
+        "$(id)host",
+        '${HOME}',
+        "$HOME",
+        "host;id",
+        "host|id",
+        "host&id",
+        "host&&id",
+        "host>x",
+        "host<x",
+        "(id)",
+        "host#x",
+        "~ada",
+        "h*",
+        "h?",
+        '{a,b}',
+        "host\\x",
+        "!!",
+        "a=b",
+        "%h",
+        "[::1%$(id)]",
+        "[$(id)]",
+        "[::1]x",
+        "[::1",
+        "[host]:22",
+        "::1",
+        "ada@fe80::1",
+        "host:22;id",
+        "host:$(id)",
+        "host:",
+        "host:0",
+        "host:65536",
+        "host:123456",
+        "host:-1",
+        ":22",
+        "@host",
+        "ada@",
+        "a@b@c",
+        "host/x",
+        "ssh://ada@host",
+        "-W",
+        "a b",
+        "a\tb",
+        "a\nb",
+        "a'b",
+        "a\"b",
+        "\u00e4"
+    ];
+    for (def b in $bad) {
+        for (def j in [$b, "gw," + $b, $b + ",gw"]) {
+            try {
+                run(Host{destination: FAKE_DEST, jump: $j}, ["true"]);
+                missed($j);
+            } catch (e) {
+                assertSsh($e, "input");
+            }
+        }
+    }
+    for (def j in [",", "gw,", ",gw", "gw,,gw"]) {
+        try {
+            run(Host{destination: FAKE_DEST, jump: $j}, ["true"]);
+            missed($j);
+        } catch (e) {
+            assertSsh($e, "input");
+        }
+    }
+    # ssh never ran
+    testing.assertEqual(fs.exists($d + "/argv.log"), false);
+}
+
 # how many bad hosts badHost knows
-def const BAD_HOST_COUNT as int init 44;
+def const BAD_HOST_COUNT as int init 46;
 
 /**
  * One of the hosts `checkHost` must refuse.
@@ -270,6 +368,8 @@ func badHost(i as int) {
         "UserKnownHostsFile",
         "userknownhostsfile",
         "GlobalKnownHostsFile",
+        "HostKeyAlias",
+        "hostkeyalias",
         "KnownHostsCommand",
         "VerifyHostKeyDNS",
         "Match",

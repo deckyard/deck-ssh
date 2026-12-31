@@ -46,6 +46,13 @@ def const UNSHOWN as string init '[\x00-\x1f\x7f-\x9f\x{200e}\x{200f}' +
 def const DESTINATION as string init '^([A-Za-z0-9._][A-Za-z0-9._-]*@)?' +
     '([A-Za-z0-9_][A-Za-z0-9._-]*|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*)$';
 
+# one hop of a jump list: an optional user, a host name, an ssh_config alias,
+# an IPv4 address or an IPv6 address in brackets, an optional port. Older
+# OpenSSH puts a hop unquoted into a line for the local shell, so nothing
+# a shell reads may be in it
+def const HOP as string init '^([A-Za-z0-9._][A-Za-z0-9._-]*@)?' +
+    '([A-Za-z0-9_][A-Za-z0-9._-]*|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\])(:[0-9]{1,5})?$';
+
 # an ssh_config keyword
 def const OPTION_KEY as string init '^[A-Za-z][A-Za-z0-9]*$';
 
@@ -77,6 +84,7 @@ def const REFUSED_OPTIONS as map of string to string init {
     "pkcs11provider": "it loads a local library",
     "smartcarddevice": "it loads a local library",
     "securitykeyprovider": "it loads a local library",
+    "hostkeyalias": "it changes the trusted host keys; set it in the config file",
     "userknownhostsfile": "it changes the trusted host keys; set it in the config file",
     "globalknownhostsfile": "it changes the trusted host keys; set it in the config file",
     "nohostauthenticationforlocalhost": "it accepts any host key on this machine",
@@ -111,15 +119,15 @@ def const MAX_ERROR_TEXT as int init 4096;
  * @field port {int} 1 to 65535 (`-p` for `ssh`, `-P` for `scp`), 0 for `ssh`'s own choice
  * @field identity {string} a private key file for `-i`, `""` for none; OpenSSH still offers the
  *   agent's keys unless the config says `IdentitiesOnly yes`
- * @field jump {string} a jump host for `-J` (`[user@]host[:port]`, several separated by `,`),
- *   `""` for none
+ * @field jump {string} a jump host for `-J` (`[user@]host[:port]`, several separated by `,`; the
+ *   characters of `destination`, an IPv6 address in brackets), `""` for none
  * @field options {map of string to string} more `-o` options, `ssh_config` keyword to value
  *   (`ConnectTimeout`: `10`); the keywords the deck sets, those a field carries (`Port`,
  *   `IdentityFile`, `ProxyJump`), those that run a local program (`ProxyCommand`, `LocalCommand`,
  *   `PermitLocalCommand`, `KnownHostsCommand`, `XAuthLocation`) or load a local library
  *   (`PKCS11Provider`, `SmartcardDevice`, `SecurityKeyProvider`) and those that change the
- *   trusted host keys (`UserKnownHostsFile`, `GlobalKnownHostsFile`, `VerifyHostKeyDNS`,
- *   `NoHostAuthenticationForLocalhost`) are refused in any case
+ *   trusted host keys (`UserKnownHostsFile`, `GlobalKnownHostsFile`, `HostKeyAlias`,
+ *   `VerifyHostKeyDNS`, `NoHostAuthenticationForLocalhost`) are refused in any case
  * @field control {string} the socket of a running ControlMaster opened elsewhere, `""` for none;
  *   calls then pass `ControlMaster=no` and refuse to run while the socket is missing
  * @field hostKeys {string} `"yes"` (the default: only keys already in `known_hosts`) or
@@ -316,9 +324,9 @@ func cleaned(s as string, most as int) {
  * @return {null} nothing
  * @throws {SshError} kind "ssh" (reason "input") naming the first bad field: an empty or odd
  *   destination, a port out of range, `${` or a control character in `identity` or `control`,
- *   white space or quotes in `jump` or `control`, a refused or malformed option, a host-key
- *   policy other than `"yes"` and `"accept-new"`, a negative deadline or cap, an output cap above
- *   `MAX_READ` (`math.MAX_INT` excepted)
+ *   a `jump` that is no list of hosts, white space or quotes in `control`, a refused or
+ *   malformed option, a host-key policy other than `"yes"` and `"accept-new"`, a negative
+ *   deadline or cap, an output cap above `MAX_READ` (`math.MAX_INT` excepted)
  * @example
  *   ssh.checkHost(ssh.Host{destination: "ada@login.example.org", port: 2222});
  */
@@ -426,18 +434,31 @@ func checkIdentity(file as string) {
 }
 
 /**
- * Refuse a jump host that is not one argument of `-J`.
+ * Refuse a jump host that is not `[user@]host[:port]`, or a list of them
+ * separated by `,`.
  *
  * @param jump {string} the jump host, `""` for none
  * @throws {SshError} kind "ssh" (reason "input") if it is unusable
  */
 func checkJump(jump as string) {
+    if ($jump == "") {
+        return;
+    }
     checkPlain($jump, "the jump host");
-    if (strings.startsWith($jump, "-") or regex.matches('[\s"' + "']", $jump)) {
-        fail(
-            "input",
-            "the jump host must not start with - or hold white space or quotes, got " +
-                shown($jump));
+    for (def hop in strings.split($jump, ",")) {
+        if (not regex.matches(HOP, $hop)) {
+            fail(
+                "input",
+                "a jump host is [user@]host[:port], where user and host are letters, digits, " +
+                    "., _ and - and an IPv6 address is in brackets, got " + shown($hop));
+        }
+        def colon as int init strings.lastIndexOf($hop, ":");
+        if ($colon >= 0 and not strings.endsWith($hop, "]")) {
+            def port as int init convert.toInt($hop[$colon + 1..]);
+            if ($port < 1 or $port > 65535) {
+                fail("input", "the port of a jump host must be 1 to 65535, got " + shown($hop));
+            }
+        }
     }
 }
 

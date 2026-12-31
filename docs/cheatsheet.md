@@ -79,7 +79,7 @@ def h as ssh.Host init ssh.Host{destination: "ada@hpc.example.org", port: 2222};
 | `destination as string` | (required) | `[user@]host`, an `ssh_config` alias or an address |
 | `port as int` | `0` | `-p` (`-P` for `scp`), 0 for `ssh`'s own choice |
 | `identity as string` | `""` | identity file for `-i`, `""` for none |
-| `jump as string` | `""` | jump host for `-J`, `""` for none |
+| `jump as string` | `""` | jump hosts for `-J`: `[user@]host[:port]`, separated by `,`, an IPv6 address in brackets; `""` for none |
 | `options as map of string to string` | `{}` | more `-o` options; the deck's own, `Port`, `IdentityFile`, `ProxyJump`, program-running, library-loading and known-hosts keywords refused |
 | `control as string` | `""` | a running ControlMaster's socket, `""` for none |
 | `hostKeys as string` | `"yes"` | `"yes"` or `"accept-new"` |

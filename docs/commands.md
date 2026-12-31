@@ -26,7 +26,7 @@ $slow.timeoutMs = 600000;
 | `destination` | (required) | the destination after `--` | empty, a leading `-`, anything but letters, digits, `. _ -`, one `@` (and `:` in IPv6) |
 | `port` | 0, `ssh`'s choice | `-p` (`-P` for `scp`) | outside 0 to 65535 |
 | `identity` | `""` | `-i`, `%` doubled | a control character, `${` (OpenSSH expands it) |
-| `jump` | `""` | `-J` | a leading `-`, white space, quotes, a control character |
+| `jump` | `""` | `-J` | anything but `[user@]host[:port]`, several separated by `,`, in the characters of `destination`; an IPv6 address is in brackets (`[fe80::1]:22`) |
 | `options` | `{}` | `-o KEY=VALUE` each | a refused keyword (below), an empty value, a control character |
 | `control` | `""` | `-o ControlMaster=no -o ControlPath=...` | white space, quotes, a control character, `${` |
 | `hostKeys` | `"yes"` | `-o StrictHostKeyChecking=...` | anything but `"yes"` and `"accept-new"` |
@@ -40,7 +40,7 @@ $slow.timeoutMs = 600000;
 | `Port`, `IdentityFile` (and `IdentityFile2`), `ProxyJump` | a field carries them, with its own check |
 | `ProxyCommand`, `LocalCommand`, `PermitLocalCommand`, `KnownHostsCommand`, `XAuthLocation` | they run a local program the value names |
 | `PKCS11Provider`, `SmartcardDevice` (its old name), `SecurityKeyProvider` | they load a local library |
-| `UserKnownHostsFile`, `GlobalKnownHostsFile`, `VerifyHostKeyDNS`, `NoHostAuthenticationForLocalhost` | they change which host keys are trusted |
+| `UserKnownHostsFile`, `GlobalKnownHostsFile`, `HostKeyAlias`, `VerifyHostKeyDNS`, `NoHostAuthenticationForLocalhost` | they change which host keys are trusted |
 | `Host`, `Match`, `Include` | config blocks and files, not options (`config` names a file) |
 
 The deck's options come first on the command line, and OpenSSH keeps the
