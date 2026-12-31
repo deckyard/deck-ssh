@@ -1,6 +1,6 @@
 [package]
 name = "@deckyard/ssh"
-version = "0.1.0"
+version = "0.1.1"
 description = "Drive the system OpenSSH client: remote commands with quoting, timeouts and typed errors, ControlMaster sessions, file transfer, remote workspaces"
 license = "LGPL-3.0-only"
 authors = ["mplx <mplx@jennifer-lang.dev>"]
