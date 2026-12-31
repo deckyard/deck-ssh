@@ -49,7 +49,7 @@ Not in scope:
   `KnownHostsCommand`, `XAuthLocation`) or load a local library
   (`PKCS11Provider`, its old name `SmartcardDevice`, `SecurityKeyProvider`)
   and those that change the trusted host keys (`UserKnownHostsFile`,
-  `GlobalKnownHostsFile`, `VerifyHostKeyDNS`,
+  `GlobalKnownHostsFile`, `HostKeyAlias`, `VerifyHostKeyDNS`,
   `NoHostAuthenticationForLocalhost`), in any case spelling. Options that
   only start OpenSSH's own helpers (`ForwardX11`, `AddKeysToAgent`) are
   allowed. `accept-new` is the only other host-key policy: nothing in the
@@ -121,6 +121,13 @@ Not in scope:
   `..`, are refused before anything runs, and the remote script skips any
   name with a `..` component, a `.` component a glob made, or a parent
   that is a symbolic link, whatever the shell's globbing does.
+- **A download writes only what was asked for.** The host makes the tar
+  stream, so a wrong or compromised one could add any file (a `.bashrc`, a
+  script beside the results). Every member must match a pattern, or lie
+  below a name that does, or the whole stream is refused before a file is
+  written. The match is a little wider than a shell's, so no honest transfer
+  fails over a locale: `?` and a bracket expression pass any one character.
+  The pattern `.` asks for everything.
 - **Workspaces.** `mktemp -d` under a literal absolute path, the remote
   `$TMPDIR`, or a variable read with `printenv` in the remote shell. The
   name has a fixed shape (`jennifer-ssh.` and ten characters), which
@@ -155,8 +162,10 @@ Not in scope:
 
 ## Security and limits
 
-- Every value is checked before anything runs: the destination against a
-  fixed character set, options for control characters, identity files and
+- Every value is checked before anything runs: the destination and every
+  jump host against a fixed character set (older OpenSSH writes a jump
+  host unquoted into a `ProxyCommand` for the local shell), options for
+  control characters, identity files and
   control paths for `${` (OpenSSH expands it; `%` is escaped instead),
   every remote word for control characters, `\` and `!`, the command line
   at `MAX_COMMAND` (64 KiB, half of what Linux™ allows in one argument).
@@ -175,7 +184,7 @@ Not in scope:
 
 ## Testing and validation
 
-- `src/ssh_test.j` includes the three topic overlays (90 tests). A fake
+- `src/ssh_test.j` includes the three topic overlays (94 tests). A fake
   `ssh` and `scp` (POSIX sh) log their arguments and either replay a canned
   answer (stdout, stderr, exit code, a delay, ignoring SIGTERM) or act on
   this machine: the fake `ssh` hands the command line to `sh -c` with stdin,

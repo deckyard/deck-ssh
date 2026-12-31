@@ -353,7 +353,8 @@ export func upload(h as Host, localDir as string, remoteDir as string) as null {
  * fetched once, and nothing matched returns an empty list. The stream is
  * capped at the host's fetch cap (at most `MAX_READ`, as it is held in
  * memory) and at `MAX_FILES` members, then unpacked by the `archive`
- * library, which refuses absolute names, `..` and symbolic links. Regular
+ * library, which refuses absolute names, `..` and symbolic links; a file no
+ * pattern asked for is refused too, before anything is written. Regular
  * files are written with their mode (plus owner read and write); empty
  * directories are not created.
  *
@@ -364,8 +365,8 @@ export func upload(h as Host, localDir as string, remoteDir as string) as null {
  * @return {list of string} the files written, relative to `localDir`, sorted
  * @throws {SshError} kind "ssh": reason "input" for a refused value (an empty list, an absolute
  *   pattern or one with a `..` segment), "exit" if the remote `tar` fails or the directory is
- *   missing, "ssh" for exit 255, "data" for a stream that is not tar, holds a link or a name with
- *   a control character
+ *   missing, "ssh" for exit 255, "data" for a stream that is not tar, holds a link, a name with
+ *   a control character or a file no pattern asked for
  * @throws {Error} kind "timeout" past the transfer deadline, kind "limit" past the fetch cap or
  *   `MAX_FILES`
  * @example
@@ -421,7 +422,7 @@ export func download(
     if (len($r.stdout) == 0) {
         return [];
     }
-    return unpackInto($r.stdout, $target, $most, $what);
+    return unpackInto($r.stdout, $target, $wanted, $most, $what);
 }
 
 /**
@@ -566,21 +567,114 @@ func bracketClass(body as string) {
 }
 
 /**
+ * Whether a file of a download is what a pattern names, or lies below it.
+ *
+ * It accepts at least what a remote shell matches: `?` and a bracket
+ * expression stand for any one character or none, as a shell may count bytes
+ * and order letters by its locale. A name with a leading `.` needs a pattern
+ * segment that starts with `.` or a bracket.
+ *
+ * @param name {string} the file's name in the stream, without a leading `./`
+ * @param wanted {list of string} the patterns that were sent
+ * @return {bool} whether one of them covers it
+ */
+func askedFor(name as string, wanted as list of string) {
+    def parts as list of string init strings.split(path.clean($name), "/");
+    for (def p in $wanted) {
+        if ($p == ".") {
+            return true;
+        }
+        def segments as list of string init strings.split(strings.trimRightSet($p, "/"), "/");
+        if (len($segments) <= len($parts) and segmentsCover($segments, $parts)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether each segment of a pattern covers the part of a name at its place.
+ *
+ * @param segments {list of string} the pattern's segments
+ * @param parts {list of string} the name's parts, at least as many
+ * @return {bool} whether all do
+ */
+func segmentsCover(segments as list of string, parts as list of string) {
+    for (def i in 0..len($segments)) {
+        def glob as string init $segments[$i];
+        def part as string init $parts[$i];
+        # equal also for a name that holds glob characters itself
+        if ($glob == $part) {
+            continue;
+        }
+        if (strings.startsWith($part, ".") and not strings.startsWith($glob, ".") and
+            not strings.startsWith($glob, "[")) {
+            return false;
+        }
+        if (not regex.matches("^" + looseRegex($glob) + "$", $part)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * A shell glob as an RE2 expression that matches at least what any shell
+ * does; see `askedFor`. A bracket expression with a `[` inside (`[[:digit:]]`)
+ * is any text, up to the last `]`.
+ *
+ * @param glob {string} one segment of a pattern
+ * @return {string} the expression, unanchored
+ */
+func looseRegex(glob as string) {
+    def out as list of string init [];
+    def i as int init 0;
+    while ($i < len($glob)) {
+        def c as string init $glob[$i..$i + 1];
+        def close as int init -1;
+        if ($c == "[") {
+            $close = bracketEnd($glob, $i);
+        }
+        if ($c == "*") {
+            $out[] = ".*";
+        } elseif ($c == "?") {
+            $out[] = ".?";
+        } elseif ($close > 0 and strings.contains($glob[$i + 1..$close], "[")) {
+            $out[] = ".*";
+            $i = strings.lastIndexOf($glob, "]");
+        } elseif ($close > 0) {
+            $out[] = ".?";
+            $i = $close;
+        } else {
+            $out[] = regex.escape($c);
+        }
+        $i = $i + 1;
+    }
+    return strings.join($out, "");
+}
+
+/**
  * Unpack a tar stream and write its regular files under a directory. A
  * local write that fails, or a cancelled task, removes the files this call
  * wrote.
  *
  * @param stream {bytes} the tar stream
  * @param target {string} the local directory, absolute
+ * @param wanted {list of string} the patterns that were sent (`cleanPattern`)
  * @param most {int} the cap on the whole and on each member
  * @param what {string} the operation, for messages
  * @return {list of string} the files written, relative to the directory, sorted
  * @throws {SshError} kind "ssh": reason "data" for a stream that is not tar, holds a link or
- *   another special file, an unsafe name or a name with a control character; "local" if a file
- *   cannot be written
+ *   another special file, an unsafe name, a name with a control character or one no pattern asked
+ *   for; "local" if a file cannot be written
  * @throws {Error} kind "limit" past the cap or `MAX_FILES`
  */
-func unpackInto(stream as bytes, target as string, most as int, what as string) {
+func unpackInto(
+    stream as bytes,
+    target as string,
+    wanted as list of string,
+    most as int,
+    what as string) {
     def entries as list of archive.Entry;
     try {
         $entries = archive.unpack(
@@ -609,6 +703,10 @@ func unpackInto(stream as bytes, target as string, most as int, what as string) 
         }
         if (regex.matches(CONTROL, $name)) {
             fail("data", $what + ": a remote file name holds a control character: " +
+                shown($name));
+        }
+        if (not askedFor($name, $wanted)) {
+            fail("data", $what + ": the remote sent a file no pattern asked for: " +
                 shown($name));
         }
         $names[] = $name;

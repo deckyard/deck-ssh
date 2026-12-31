@@ -76,7 +76,9 @@ The stream is capped at the host's fetch cap (`math.MAX_INT`: `MAX_READ`,
 as it is held in memory) and at `MAX_FILES` members, and is unpacked by
 Jennifer's `archive` library, which refuses absolute names and `..`. A
 symbolic link, device or FIFO anywhere in it is refused (reason `"data"`),
-so is a name with a control character. Regular files are written with
+so is a name with a control character, and so is a file that no pattern
+matches or has above it: the host makes the stream, and could add one. Nothing
+is written then. Regular files are written with
 their mode plus owner read and write; empty directories are not created. A
 local write that fails is reason `"local"`; then, and in a cancelled task,
 the files the call wrote are removed again. The result lists the files written, relative to the

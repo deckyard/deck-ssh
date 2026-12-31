@@ -246,7 +246,7 @@ func testACancelledDownloadRemovesWhatItWrote() {
     def stream as bytes init archive.pack("tar", $entries);
     def back as string init $d + "/back";
     def t as task of list of string init spawn {
-        return unpackInto($stream, $back, MAX_READ, "test");
+        return unpackInto($stream, $back, ["."], MAX_READ, "test");
     };
     while (not fs.exists($back + "/f0")) {
         time.sleep(time.fromMilliseconds(1));
@@ -273,6 +273,56 @@ func testDownloadRefusesLinks() {
         assertSsh($e, "data");
     }
     testing.assertFalse(fs.exists($d + "/back"));
+}
+
+# The files a download of `patterns` writes when the remote sends `names`,
+# or the reason it refuses them with; a refusal must write nothing.
+func sentBack(patterns as list of string, names as list of string) {
+    def d as string init fakeDir();
+    defer fs.removeAll($d);
+    def entries as list of archive.Entry init [];
+    for (def n in $names) {
+        $entries[] = archive.Entry{name: $n, data: encoding.encode("utf-8", "x"), mode: 0o644};
+    }
+    answer($d, "run", "exit", "0");
+    fs.writeBytes($d + "/run.out", archive.pack("tar", $entries));
+    try {
+        return strings.join(download(fakeHost(), "/x", $d + "/back", $patterns), " ");
+    } catch (e) {
+        testing.assertFalse(fs.exists($d + "/back"));
+        assertSsh($e, "data");
+        testing.assertTrue(strings.contains($e.message, "no pattern asked for"));
+        return "refused";
+    }
+}
+
+# The host makes the tar stream: a file it adds is refused with the rest.
+func testDownloadRefusesFilesNobodyAskedFor() {
+    testing.assertEqual(sentBack(["*.out"], ["a.out", ".bashrc"]), "refused");
+    testing.assertEqual(sentBack(["*.out"], ["a.out", "run.sh"]), "refused");
+    testing.assertEqual(sentBack(["*.out"], [".out"]), "refused");
+    testing.assertEqual(sentBack(["*"], ["a", ".bashrc"]), "refused");
+    testing.assertEqual(sentBack(["?bashrc", "*.*"], [".bashrc"]), "refused");
+    testing.assertEqual(sentBack(["results"], ["results/a", "results2/a"]), "refused");
+    testing.assertEqual(sentBack(["results"], ["./.ssh/authorized_keys"]), "refused");
+    testing.assertEqual(sentBack(["runs/*.out"], ["runs/run.sh"]), "refused");
+    testing.assertEqual(sentBack(["runs/*.out"], ["runs"]), "refused");
+    testing.assertEqual(sentBack(["runs/42/a"], ["runs/43/a"]), "refused");
+    testing.assertEqual(sentBack(["log[0-9]"], ["log10"]), "refused");
+}
+
+# What a remote shell may match goes through, whatever its locale.
+func testDownloadTakesWhatPatternsCover() {
+    testing.assertEqual(sentBack(["."], ["a", ".bashrc", "d/e"]), ".bashrc a d/e");
+    testing.assertEqual(sentBack(["./runs//42/"], ["./runs/42/a/b"]), "runs/42/a/b");
+    testing.assertEqual(sentBack(["*/"], ["one/.hidden", "two/x"]), "one/.hidden two/x");
+    testing.assertEqual(sentBack([".[a-z]*"], [".bashrc"]), ".bashrc");
+    testing.assertEqual(sentBack(["*.out", "*.err"], ["a.err", "a.out"]), "a.err a.out");
+    testing.assertEqual(sentBack(["log[0-9]", "log[^0-9]"], ["log1", "logx"]), "log1 logx");
+    testing.assertEqual(sentBack(["x[[:digit:]]?.txt"], ["x12.txt"]), "x12.txt");
+    testing.assertEqual(sentBack(["a[1].txt"], ["a[1].txt"]), "a[1].txt");
+    testing.assertEqual(sentBack(["??.txt"], ["\u00e9.txt"]), "\u00e9.txt");
+    testing.assertEqual(sentBack(["a+b(1).txt"], ["a+b(1).txt"]), "a+b(1).txt");
 }
 
 func testDownloadRefusesAStreamThatIsNotTar() {
