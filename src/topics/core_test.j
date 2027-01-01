@@ -1091,14 +1091,14 @@ func testMessagesHideBidiMarksInTheProgram() {
     for (def i in 0..2) {
         try {
             if ($i == 0) {
-                run(fakeHost(), ["‮x"]);
+                run(fakeHost(), ["\u202ex"]);
             } else {
-                runInput(fakeHost(), ["‮x"], "");
+                runInput(fakeHost(), ["\u202ex"], "");
             }
             missed("output that is not UTF-8");
         } catch (e) {
             assertSsh($e, "data");
-            testing.assertFalse(strings.contains($e.message, "‮"));
+            testing.assertFalse(strings.contains($e.message, "\u202e"));
             testing.assertTrue(strings.contains($e.message, "?x"));
         }
     }
